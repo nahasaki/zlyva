@@ -5,6 +5,7 @@ let package = Package(
     name: "Zlyva",
     platforms: [.macOS("27.0")],
     products: [
+        .executable(name: "ZlyvaPreview", targets: ["ZlyvaPreview"]),
         .library(name: "ZlyvaCore", targets: ["ZlyvaCore"]),
         .library(name: "ZlyvaSaver", type: .dynamic, targets: ["ZlyvaSaver"]),
     ],
@@ -15,6 +16,7 @@ let package = Package(
             dependencies: ["ZlyvaCore"],
             linkerSettings: [.linkedFramework("ScreenSaver")]
         ),
+        .executableTarget(name: "ZlyvaPreview", dependencies: ["ZlyvaCore"]),
         .testTarget(name: "ZlyvaCoreTests", dependencies: ["ZlyvaCore"]),
     ]
 )
