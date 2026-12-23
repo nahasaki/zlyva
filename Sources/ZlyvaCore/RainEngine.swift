@@ -20,11 +20,24 @@ public struct RainEngine: Sendable {
         didSet { if settings.glyphSize != oldValue.glyphSize { rebuild() } }
     }
 
+    /// Seconds since the saver started. Decides the moment in the alternating mode.
+    public var elapsed = 0.0
+
+    private static let depthStreams = 260
+    /// Glyphs in the depth are larger, so distant ones stay readable.
+    private static let depthScale: Float = 1.6
+    /// World height covered by the streams: the view height at the far end.
+    private static let depthHeight: Float = 4
+
     private let seed: UInt64
     private let glyphCount: Int
     private var size: CGSize
     private var grid: RainGrid?
     private var flat: RainField?
+    /// Where each flat column goes when the camera moves into the depth.
+    private var flatDistances: [Float] = []
+    private var depth: RainField?
+    private var space: DepthSpace?
 
     public init(size: CGSize, settings: ZlyvaSettings, seed: UInt64, glyphCount: Int) {
         self.size = size
@@ -44,28 +57,59 @@ public struct RainEngine: Sendable {
         let newGrid = RainGrid(size: size, glyphSize: settings.glyphSize)
         guard newGrid != grid else { return }
         grid = newGrid
-        flat = newGrid.map { RainField(streams: $0.columns, rows: $0.rows, glyphCount: glyphCount, seed: seed) }
+        guard let newGrid else {
+            (flat, depth, space) = (nil, nil, nil)
+            return
+        }
+        var random = SeededRandom(seed: seed)
+        flat = RainField(streams: newGrid.columns, rows: newGrid.rows, glyphCount: glyphCount, seed: random.next())
+        flatDistances = (0..<newGrid.columns).map { _ in .random(in: 0.4...3.5, using: &random) }
+        let rows = Int((Self.depthHeight / (newGrid.cellHeight * Self.depthScale)).rounded(.up))
+        depth = RainField(streams: Self.depthStreams, rows: rows, glyphCount: glyphCount, seed: random.next())
+        space = DepthSpace(streams: Self.depthStreams, aspect: Float(newGrid.columns) * newGrid.cellWidth, seed: random.next())
     }
 
     public mutating func advance(by seconds: Double) {
         flat?.advance(by: seconds, speed: settings.speed)
+        depth?.advance(by: seconds, speed: settings.speed)
+        space?.advance(by: seconds, speed: settings.speed)
     }
 
     public var instances: [GlyphInstance] {
-        guard let grid, let flat else { return [] }
+        let blend = ModeClock.blend(mode: settings.mode, elapsed: elapsed)
+        return flatInstances(blend) + depthInstances(blend)
+    }
+
+    private func flatInstances(_ blend: Float) -> [GlyphInstance] {
+        let visibility = 1 - smoothstep(0.6, 1, blend)
+        guard let grid, let flat, visibility > 0 else { return [] }
         let left = -Float(grid.columns) * grid.cellWidth / 2
-        return flat.cells.map { cell in
+        return flat.cells.compactMap { cell in
+            let distance = 1 + (flatDistances[cell.stream] - 1) * blend
             let x = left + (Float(cell.stream) + 0.5) * grid.cellWidth
             let y = 0.5 - (Float(cell.row) + 0.5) * grid.cellHeight
-            return GlyphInstance(cell, at: [x, y, 1], width: grid.cellWidth)
+            return GlyphInstance(cell, at: [x, y, distance], width: grid.cellWidth, visibility: visibility * DepthSpace.fade(distance: distance))
+        }
+    }
+
+    private func depthInstances(_ blend: Float) -> [GlyphInstance] {
+        let visibility = smoothstep(0, 0.7, blend)
+        guard let grid, let depth, let space, visibility > 0 else { return [] }
+        let height = grid.cellHeight * Self.depthScale
+        return depth.cells.compactMap { cell in
+            var position = space.position(of: cell.stream)
+            position.y += Self.depthHeight / 2 - (Float(cell.row) + 0.5) * height
+            return GlyphInstance(cell, at: position, width: grid.cellWidth * Self.depthScale, visibility: visibility * DepthSpace.fade(distance: position.z))
         }
     }
 }
 
 extension GlyphInstance {
-    init(_ cell: RainCell, at position: SIMD3<Float>, width: Float) {
+    /// Returns nil for a glyph too dark to see.
+    init?(_ cell: RainCell, at position: SIMD3<Float>, width: Float, visibility: Float) {
+        guard visibility > 0.001 else { return nil }
         self.init(
-            position: position, width: width, glyph: UInt32(cell.glyph), brightness: cell.brightness,
+            position: position, width: width, glyph: UInt32(cell.glyph), brightness: cell.brightness * visibility,
             // Brightness fades over about a second; its eighth power fades in about 0.14 s.
             head: cell.isHead ? 1 : pow(cell.brightness, 8)
         )

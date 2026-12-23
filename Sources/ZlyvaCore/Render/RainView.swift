@@ -12,6 +12,8 @@ public final class RainView: NSView {
         didSet { engine.settings = settings }
     }
     public private(set) var isRunning = false
+    /// Starts the alternating mode partway through its cycle, for previews.
+    public var clockOffset = 0.0
 
     private let metalLayer = CAMetalLayer()
     private var engine: RainEngine
@@ -42,7 +44,7 @@ public final class RainView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    isolated deinit { link?.invalidate() }
+    isolated deinit { stop() }
 
     public func start() {
         guard !isRunning else { return }
@@ -58,6 +60,7 @@ public final class RainView: NSView {
             return
         }
         isRunning = true
+        SharedClock.shared.join()
         lastFrame = nil
         let target = Target()
         target.view = self
@@ -68,6 +71,7 @@ public final class RainView: NSView {
     public func stop() {
         guard isRunning else { return }
         isRunning = false
+        SharedClock.shared.leave()
         link?.invalidate()
         link = nil
         renderer = nil
@@ -77,6 +81,7 @@ public final class RainView: NSView {
     private func drawFrame(at time: CFTimeInterval) {
         engine.advance(by: time - (lastFrame ?? time))
         lastFrame = time
+        engine.elapsed = SharedClock.shared.elapsed + clockOffset
         let scale = window?.backingScaleFactor ?? 1
         let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
         engine.resize(to: size)

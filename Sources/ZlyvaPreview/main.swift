@@ -6,6 +6,7 @@ let usage = """
     Usage: ZlyvaPreview [options]
       (no command)            window with live controls
       --fullscreen            every display, Esc quits
+      --start-at 235          skip ahead in the alternating mode
       --snapshot out.png      one frame; also --time 10 --seed 1 --size 2560x1440
       --glyph-sheet out.png   every glyph
     Options: --palette amber|cold|amberCold  --mode flat|depth|alternating
@@ -55,7 +56,8 @@ func parseSize(_ text: String) -> CGSize? {
         )
         try writePNG(image, to: path)
     } else {
-        PreviewApp.run(settings: settings, fullScreen: arguments.contains("--fullscreen"))
+        let startAt = try option("--start-at") { Double($0).flatMap { (0...3600).contains($0) ? $0 : nil } } ?? 0
+        PreviewApp.run(settings: settings, fullScreen: arguments.contains("--fullscreen"), startAt: startAt)
     }
 }
 

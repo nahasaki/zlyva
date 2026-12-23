@@ -7,6 +7,7 @@ public func renderSnapshot(size: CGSize, settings: ZlyvaSettings, seed: UInt64, 
     let atlas = GlyphAtlas.standard
     var engine = RainEngine(size: size, settings: settings, seed: seed, glyphCount: atlas.count)
     for _ in 0..<Int(time * 60) { engine.advance(by: 1.0 / 60) }
+    engine.elapsed = time
     return try renderImage(engine.instances, size: size, settings: settings, atlas: atlas)
 }
 

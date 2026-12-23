@@ -7,15 +7,17 @@ import ZlyvaCore
 final class PreviewApp: NSObject, NSApplicationDelegate {
     private let settings: ZlyvaSettings
     private let fullScreen: Bool
+    private let startAt: Double
     private var windows: [NSWindow] = []
 
-    private init(settings: ZlyvaSettings, fullScreen: Bool) {
+    private init(settings: ZlyvaSettings, fullScreen: Bool, startAt: Double) {
         self.settings = settings
         self.fullScreen = fullScreen
+        self.startAt = startAt
     }
 
-    static func run(settings: ZlyvaSettings, fullScreen: Bool) {
-        let delegate = PreviewApp(settings: settings, fullScreen: fullScreen)
+    static func run(settings: ZlyvaSettings, fullScreen: Bool, startAt: Double) {
+        let delegate = PreviewApp(settings: settings, fullScreen: fullScreen, startAt: startAt)
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.delegate = delegate
         withExtendedLifetime(delegate) { NSApplication.shared.run() }
@@ -56,6 +58,7 @@ final class PreviewApp: NSObject, NSApplicationDelegate {
         window.isReleasedWhenClosed = false
         window.contentView = rain
         window.makeKeyAndOrderFront(nil)
+        rain.clockOffset = startAt
         rain.start()
         windows.append(window)
     }
