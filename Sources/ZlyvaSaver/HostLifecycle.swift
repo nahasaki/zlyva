@@ -22,34 +22,36 @@ final class HostLifecycle {
         return lifecycle
     }()
 
+    private struct Entry {
+        let isPreview: () -> Bool
+        let stop: () -> Void
+    }
+
     private let exitHost: () -> Void
-    private var fullScreen: [ObjectIdentifier: () -> Void] = [:]
-    private var previews: Set<ObjectIdentifier> = []
+    private var running: [ObjectIdentifier: Entry] = [:]
 
     init(exit: @escaping () -> Void) {
         exitHost = exit
     }
 
-    var isIdle: Bool { fullScreen.isEmpty && previews.isEmpty }
+    var isIdle: Bool { running.isEmpty }
 
-    func started(_ id: ObjectIdentifier, isPreview: Bool, stop: @escaping () -> Void) {
-        if isPreview {
-            previews.insert(id)
-        } else {
-            fullScreen[id] = stop
-        }
+    /// `isPreview` is asked at the end, because a view may get its real size after it starts.
+    func started(_ id: ObjectIdentifier, isPreview: @escaping () -> Bool, stop: @escaping () -> Void) {
+        running[id] = Entry(isPreview: isPreview, stop: stop)
     }
 
     func stopped(_ id: ObjectIdentifier) {
-        fullScreen[id] = nil
-        previews.remove(id)
+        running[id] = nil
     }
 
     func screenSaverWillStop() {
+        let fullScreen = running.filter { !$0.value.isPreview() }
         guard !fullScreen.isEmpty else { return }
-        let stops = fullScreen.values
-        fullScreen = [:]
-        stops.forEach { $0() }
-        if previews.isEmpty { exitHost() }
+        for (id, entry) in fullScreen {
+            running[id] = nil
+            entry.stop()
+        }
+        if running.isEmpty { exitHost() }
     }
 }

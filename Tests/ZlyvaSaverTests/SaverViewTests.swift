@@ -46,4 +46,47 @@ struct SaverViewTests {
         #expect(ZlyvaSettings(from: store).palette == .cold)
         #expect(closed == 2)
     }
+
+    @Test func viewStartedWithoutSizeStillStopsOnDismissal() throws {
+        let host = HostLifecycle {}
+        let view = try #require(ZlyvaSaverView(frame: .zero, isPreview: false))
+        view.lifecycle = host
+        view.startAnimation()
+        view.setFrameSize(NSSize(width: 1920, height: 1080))
+        host.screenSaverWillStop()
+        #expect(!view.isRaining)
+        #expect(!view.isAnimating)
+        #expect(host.isIdle)
+    }
+
+    @Test func smallPreviewSurvivesDismissal() throws {
+        let host = HostLifecycle {}
+        let view = try #require(ZlyvaSaverView(frame: NSRect(x: 0, y: 0, width: 320, height: 200), isPreview: true))
+        view.lifecycle = host
+        view.startAnimation()
+        host.screenSaverWillStop()
+        #expect(view.isRaining)
+        view.stopAnimation()
+        #expect(host.isIdle)
+    }
+
+    @Test func viewWithoutItsWindowStopsAndCanReturn() throws {
+        let host = HostLifecycle {}
+        let view = try #require(ZlyvaSaverView(frame: NSRect(x: 0, y: 0, width: 320, height: 200), isPreview: true))
+        view.lifecycle = host
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(view)
+        view.startAnimation()
+        #expect(view.isRaining)
+        view.removeFromSuperview()
+        #expect(!view.isRaining)
+        #expect(host.isIdle)
+        window.contentView?.addSubview(view)
+        #expect(view.isRaining)
+        view.stopAnimation()
+        view.removeFromSuperview()
+        window.contentView?.addSubview(view)
+        #expect(!view.isRaining)
+    }
 }

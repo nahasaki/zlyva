@@ -8,14 +8,18 @@ import os
 public final class ZlyvaSaverView: ScreenSaverView {
     private static let log = Logger(subsystem: "local.zlyva.saver", category: "host")
 
+    var lifecycle = HostLifecycle.shared
     private var rain: RainView?
     private var optionsWindow: NSWindow?
+    /// Set when the rain stopped only because the view lost its window.
+    private var resumesInWindow = false
 
     var isRaining: Bool { rain?.isRunning ?? false }
 
     /// `isPreview` is reported to be unreliable, while the preview in System
-    /// Settings is always far smaller than any display.
-    private var isSmallPreview: Bool { bounds.width < 640 }
+    /// Settings is always far smaller than any display. A view with no size yet
+    /// counts as full screen, so that it is sure to be stopped.
+    private var isSmallPreview: Bool { bounds.width > 0 && bounds.width < 640 }
 
     private static var store: UserDefaults {
         ScreenSaverDefaults(forModuleWithName: "local.zlyva.saver") ?? .standard
@@ -32,27 +36,40 @@ public final class ZlyvaSaverView: ScreenSaverView {
 
     public override func startAnimation() {
         super.startAnimation()
+        resumesInWindow = false
         guard rain == nil else { return }
         let rain = RainView(frame: bounds, settings: ZlyvaSettings(from: Self.store), seed: newSeed())
         rain.autoresizingMask = [.width, .height]
         addSubview(rain)
         rain.start()
         self.rain = rain
-        HostLifecycle.shared.started(ObjectIdentifier(self), isPreview: isSmallPreview) { [weak self] in self?.stopRain() }
+        lifecycle.started(
+            ObjectIdentifier(self),
+            isPreview: { [weak self] in self?.isSmallPreview ?? false },
+            stop: { [weak self] in self?.stopAnimation() }
+        )
         note("start preview=\(isSmallPreview) screen=\(window?.screen?.localizedName ?? "none")")
+    }
+
+    /// The host may drop a view without stopping it, so losing the window also stops the rain.
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil, rain != nil {
+            stopAnimation()
+            resumesInWindow = true
+        } else if window != nil, resumesInWindow {
+            startAnimation()
+        }
     }
 
     public override func stopAnimation() {
         super.stopAnimation()
-        stopRain()
-    }
-
-    private func stopRain() {
+        resumesInWindow = false
         guard let rain else { return }
         rain.stop()
         rain.removeFromSuperview()
         self.rain = nil
-        HostLifecycle.shared.stopped(ObjectIdentifier(self))
+        lifecycle.stopped(ObjectIdentifier(self))
         note("stop")
     }
 

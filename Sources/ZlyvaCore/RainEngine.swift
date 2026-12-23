@@ -23,7 +23,8 @@ public struct RainEngine: Sendable {
     /// Seconds since the saver started. Decides the moment in the alternating mode.
     public var elapsed = 0.0
 
-    private static let depthStreams = 260
+    /// Streams in the depth of a 16:9 view. Other shapes get their share.
+    private static let depthStreams: Float = 260
     /// Glyphs in the depth are larger, so distant ones stay readable.
     private static let depthScale: Float = 1.6
     /// World height covered by the streams: the view height at the far end.
@@ -65,8 +66,10 @@ public struct RainEngine: Sendable {
         flat = RainField(streams: newGrid.columns, rows: newGrid.rows, glyphCount: glyphCount, seed: random.next())
         flatDistances = (0..<newGrid.columns).map { _ in .random(in: 0.4...3.5, using: &random) }
         let rows = Int((Self.depthHeight / (newGrid.cellHeight * Self.depthScale)).rounded(.up))
-        depth = RainField(streams: Self.depthStreams, rows: rows, glyphCount: glyphCount, seed: random.next())
-        space = DepthSpace(streams: Self.depthStreams, aspect: Float(newGrid.columns) * newGrid.cellWidth, seed: random.next())
+        let aspect = Float(newGrid.columns) * newGrid.cellWidth
+        let streams = max(1, Int((Self.depthStreams * aspect / (16.0 / 9)).rounded()))
+        depth = RainField(streams: streams, rows: rows, glyphCount: glyphCount, seed: random.next())
+        space = DepthSpace(streams: streams, aspect: aspect, seed: random.next())
     }
 
     public mutating func advance(by seconds: Double) {

@@ -18,8 +18,8 @@ struct HostLifecycleTests {
 
     @Test func dismissalStopsViewsAndExitsOnce() {
         let host = lifecycle()
-        host.started(ObjectIdentifier(first), isPreview: false) { [record] in record.stopped.append("first") }
-        host.started(ObjectIdentifier(second), isPreview: false) { [record] in record.stopped.append("second") }
+        host.started(ObjectIdentifier(first), isPreview: { false }) { [record] in record.stopped.append("first") }
+        host.started(ObjectIdentifier(second), isPreview: { false }) { [record] in record.stopped.append("second") }
         host.screenSaverWillStop()
         host.screenSaverWillStop()
         #expect(record.stopped.sorted() == ["first", "second"])
@@ -29,8 +29,8 @@ struct HostLifecycleTests {
 
     @Test func neverExitsWithPreview() {
         let host = lifecycle()
-        host.started(ObjectIdentifier(first), isPreview: true) { [record] in record.stopped.append("preview") }
-        host.started(ObjectIdentifier(second), isPreview: false) { [record] in record.stopped.append("full") }
+        host.started(ObjectIdentifier(first), isPreview: { true }) { [record] in record.stopped.append("preview") }
+        host.started(ObjectIdentifier(second), isPreview: { false }) { [record] in record.stopped.append("full") }
         host.screenSaverWillStop()
         #expect(record.stopped == ["full"])
         #expect(record.exits == 0)
@@ -46,7 +46,7 @@ struct HostLifecycleTests {
     @Test func worksAgainAfterRestart() {
         let host = lifecycle()
         for _ in 0..<2 {
-            host.started(ObjectIdentifier(first), isPreview: false) {}
+            host.started(ObjectIdentifier(first), isPreview: { false }) {}
             #expect(!host.isIdle)
             host.screenSaverWillStop()
         }
@@ -55,7 +55,7 @@ struct HostLifecycleTests {
 
     @Test func stoppedViewIsForgotten() {
         let host = lifecycle()
-        host.started(ObjectIdentifier(first), isPreview: false) { [record] in record.stopped.append("first") }
+        host.started(ObjectIdentifier(first), isPreview: { false }) { [record] in record.stopped.append("first") }
         host.stopped(ObjectIdentifier(first))
         #expect(host.isIdle)
         host.screenSaverWillStop()
