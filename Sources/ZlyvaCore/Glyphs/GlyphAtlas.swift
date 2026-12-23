@@ -7,6 +7,10 @@ public struct GlyphAtlas: Sendable {
     static let spread = 12.0
     private static let oversampling = 2
 
+    /// The Zlyva set, built once per process.
+    public static let standard = GlyphAtlas(source: HandDrawnGlyphs())
+
+    public let count: Int
     public let columns = 8
     public let rows: Int
     public let cellWidth = 96
@@ -15,6 +19,7 @@ public struct GlyphAtlas: Sendable {
     public let pixels: [UInt8]
 
     public init(source: some GlyphSource) {
+        count = source.count
         rows = max(8, (source.count + 7) / 8)
         let (columns, cellWidth, cellHeight) = (columns, cellWidth, cellHeight)
         let stride = columns * cellWidth
