@@ -18,5 +18,6 @@ let package = Package(
         ),
         .executableTarget(name: "ZlyvaPreview", dependencies: ["ZlyvaCore"]),
         .testTarget(name: "ZlyvaCoreTests", dependencies: ["ZlyvaCore"]),
+        .testTarget(name: "ZlyvaSaverTests", dependencies: ["ZlyvaCore", "ZlyvaSaver"]),
     ]
 )

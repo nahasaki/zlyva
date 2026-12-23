@@ -21,6 +21,7 @@ public final class RainView: NSView {
     private var queue: MTLCommandQueue?
     private var link: CADisplayLink?
     private var lastFrame: CFTimeInterval?
+    private var frames = 0
 
     /// The display link keeps its target alive, so it must not be the view itself.
     private final class Target: NSObject {
@@ -91,5 +92,9 @@ public final class RainView: NSView {
         renderer.encode(engine.instances, settings: settings, into: drawable.texture, commands: commands)
         commands.present(drawable)
         commands.commit()
+        frames += 1
+        if frames % 600 == 0 {
+            Self.log.info("pid=\(ProcessInfo.processInfo.processIdentifier) frames=\(self.frames) screen=\(self.window?.screen?.localizedName ?? "none", privacy: .public)")
+        }
     }
 }
