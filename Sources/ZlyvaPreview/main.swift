@@ -9,6 +9,7 @@ let usage = """
       --start-at 235          skip ahead in the alternating mode
       --snapshot out.png      one frame; also --time 10 --seed 1 --size 2560x1440
       --glyph-sheet out.png   every glyph
+      --bench                 GPU time at both display sizes; also --frames 300
     Options: --palette amber|cold|amberCold  --mode flat|depth|alternating
              --glyph-size small|medium|large  --speed 0.5...1.5  --glow 0...1.5
     """
@@ -48,6 +49,8 @@ func parseSize(_ text: String) -> CGSize? {
         print(usage)
     } else if let path = try option("--glyph-sheet") {
         try writePNG(glyphSheet(), to: path)
+    } else if arguments.contains("--bench") {
+        try benchmark(settings: settings, frames: option("--frames") { Int($0).flatMap { (20...1_000_000).contains($0) ? $0 : nil } } ?? 300)
     } else if let path = try option("--snapshot") {
         let image = try renderSnapshot(
             size: option("--size", parseSize) ?? CGSize(width: 2560, height: 1440), settings: settings,

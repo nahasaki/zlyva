@@ -29,7 +29,7 @@ final class OptionsModel {
 }
 
 struct OptionsSheet: View {
-    private static let size = CGSize(width: 420, height: 380)
+    private static let size = CGSize(width: 420, height: 300)
 
     @Bindable var model: OptionsModel
 
