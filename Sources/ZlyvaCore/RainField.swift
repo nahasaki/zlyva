@@ -6,18 +6,21 @@ public struct RainCell: Equatable, Sendable {
     public var row: Int
     public var glyph: Int
     public var brightness: Float
+    /// True for the full head and for a glyph lighting up to become the next one.
     public var isHead: Bool
 }
 
 /// Streams of glyphs falling down a fixed grid.
 ///
-/// Glyphs never move. A bright head passes over the rows, and each row then
-/// fades like phosphor. Everything follows from the seed and the elapsed time.
+/// Glyphs never move. A bright head passes over the rows: each row lights up just
+/// before the head arrives, and then fades like phosphor. Everything follows from the seed and the elapsed time.
 public struct RainField: Sendable {
     enum Tuning {
         static let rowsPerSecond = 4.0...9.0
         static let tailRows = 10.0...22.0
         static let pause = 0.5...5.0
+        /// Seconds for a glyph to light up, ending as the head arrives.
+        static let rise = 0.16
         /// Seconds for a glyph to fade to about a third.
         static let decay = 1.1
         static let changeInterval = 0.25
@@ -38,9 +41,9 @@ public struct RainField: Sendable {
             rowsPerSecond = .random(in: Tuning.rowsPerSecond, using: &random)
             tail = .random(in: Tuning.tailRows, using: &random)
             pass = random.next()
-            start = time
+            start = time + Tuning.rise
             let fall = (Double(rows) + tail + 1) / rowsPerSecond
-            end = time + fall + .random(in: Tuning.pause, using: &random)
+            end = start + fall + .random(in: Tuning.pause, using: &random)
         }
     }
 
@@ -80,13 +83,15 @@ public struct RainField: Sendable {
         result.reserveCapacity(streams.count * 12)
         for (index, stream) in streams.enumerated() {
             let head = (time - stream.start) * stream.rowsPerSecond
-            let headRow = Int(head)
+            let headRow = Int(head.rounded(.down))
             let top = max(0, Int((head - 1 - stream.tail).rounded(.up)))
-            let bottom = min(headRow, rows - 1)
+            let bottom = min(Int((head + Tuning.rise * stream.rowsPerSecond).rounded(.down)), rows - 1)
             guard top <= bottom else { continue }
             for row in top...bottom {
-                let isHead = row == headRow
-                let brightness = isHead ? 1 : Self.fade(rowsBehind: head - Double(row) - 1, stream)
+                let isHead = row >= headRow
+                let brightness = isHead
+                    ? Self.rise(rowsAhead: Double(row) - head, stream)
+                    : Self.fade(rowsBehind: head - Double(row) - 1, stream)
                 guard brightness > 0 else { continue }
                 result.append(RainCell(
                     stream: index, row: row, glyph: glyph(row, stream), brightness: brightness, isHead: isHead
@@ -94,6 +99,13 @@ public struct RainField: Sendable {
             }
         }
         return result
+    }
+
+    private static func rise(rowsAhead: Double, _ stream: Stream) -> Float {
+        guard rowsAhead > 0 else { return 1 }
+        let progress = smoothstep(0, 1, Float(1 - rowsAhead / stream.rowsPerSecond / Tuning.rise))
+        // The eye sees dim light as brighter than it is, so an even rise needs the square.
+        return progress * progress
     }
 
     private static func fade(rowsBehind: Double, _ stream: Stream) -> Float {
@@ -108,7 +120,8 @@ public struct RainField: Sendable {
         let cell = SeededRandom.mix(stream.pass &+ UInt64(row))
         let lit = stream.start + Double(row) / stream.rowsPerSecond
         let first = Int((lit / Tuning.changeInterval).rounded(.down))
-        var moment = Int((time / Tuning.changeInterval).rounded(.down))
+        // A glyph that is still lighting up already has its first shape.
+        var moment = max(first, Int((time / Tuning.changeInterval).rounded(.down)))
         while moment > first {
             let roll = SeededRandom.mix(cell ^ UInt64(bitPattern: Int64(moment)))
             if Double(roll >> 11) * 0x1p-53 < Tuning.changeChance { break }

@@ -60,7 +60,9 @@ struct RainFieldTests {
         var rain = field()
         for _ in 0..<300 { rain.advance(by: step, speed: 1) }
         for cells in Dictionary(grouping: rain.cells, by: \.stream).values {
-            let upwards = cells.sorted { $0.row > $1.row }
+            // Glyphs that are still lighting up sit below the full head.
+            let upwards = cells.filter { !$0.isHead || $0.brightness == 1 }.sorted { $0.row > $1.row }
+            guard !upwards.isEmpty else { continue }
             for (lower, upper) in zip(upwards, upwards.dropFirst()) {
                 #expect(lower.brightness > upper.brightness)
             }
@@ -70,6 +72,38 @@ struct RainFieldTests {
         }
         let heads = rain.cells.filter(\.isHead).count
         #expect(heads > 0)
+    }
+
+    @Test func headLightsUpSmoothly() {
+        var rain = field()
+        var before = Dictionary(uniqueKeysWithValues: rain.cells.map { (key($0), $0) })
+        var rising: [Int: Int] = [:]
+        var frames: [Int] = []
+        var biggestStep: Float = 0
+        var glyphChanges = 0
+        for _ in 0..<1200 {
+            rain.advance(by: step, speed: 1)
+            let now = Dictionary(uniqueKeysWithValues: rain.cells.map { (key($0), $0) })
+            for (key, cell) in now where cell.isHead {
+                let old = before[key]
+                biggestStep = max(biggestStep, cell.brightness - (old?.brightness ?? 0))
+                if old == nil { rising[key] = 0 }
+                guard let count = rising[key] else { continue }
+                if let old, cell.brightness < 1, old.glyph != cell.glyph { glyphChanges += 1 }
+                rising[key] = count + 1
+                if cell.brightness == 1 {
+                    frames.append(count + 1)
+                    rising[key] = nil
+                }
+            }
+            before = now
+        }
+        #expect(biggestStep < 0.25, "biggest step \(biggestStep)")
+        #expect(glyphChanges == 0)
+        #expect(frames.count > 1000)
+        // Soft, but still quick: between 0.1 and 0.25 seconds.
+        let quick = frames.allSatisfy { (6...15).contains($0) }
+        #expect(quick, "frames \(frames.min() ?? 0)...\(frames.max() ?? 0)")
     }
 
     @Test func mostlyBlack() {
