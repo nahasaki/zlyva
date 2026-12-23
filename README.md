@@ -8,6 +8,9 @@ for a downpour.
 - **Depth**: the camera flies slowly forward between the streams.
 - **Alternating** (default): four minutes of each, with a smooth transition.
 
+![Flat mode](docs/images/flat.jpg)
+![Depth mode](docs/images/depth.jpg)
+
 The 64 glyphs are original: digits, fragments of Ukrainian letters, and invented
 signs.
 
