@@ -23,13 +23,23 @@ public final class RainRenderer {
 
     private let device: MTLDevice
     private let glyphPipeline: MTLRenderPipelineState
+    private let shrinkPipeline: MTLRenderPipelineState
+    private let growPipeline: MTLRenderPipelineState
     private let compositePipeline: MTLRenderPipelineState
     private let atlasTexture: MTLTexture
     private let atlasCells: SIMD2<UInt32>
     private let available = DispatchSemaphore(value: RainRenderer.framesInFlight)
     private var buffers = [MTLBuffer?](repeating: nil, count: RainRenderer.framesInFlight)
     private var frame = 0
-    private var scene: MTLTexture?
+    private var targets: Targets?
+
+    /// Textures for one output size. `down[0]` is half the size of the scene,
+    /// and each next level is half of the one before.
+    private struct Targets {
+        let scene: MTLTexture
+        let down: [MTLTexture]
+        let up: [MTLTexture]
+    }
 
     public init(device: MTLDevice, atlas: GlyphAtlas) throws {
         self.device = device
@@ -46,6 +56,8 @@ public final class RainRenderer {
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
         glyphPipeline = try pipeline("glyphVertex", "glyphFragment", Self.sceneFormat, additive: true)
+        shrinkPipeline = try pipeline("screenVertex", "shrinkFragment", Self.sceneFormat)
+        growPipeline = try pipeline("screenVertex", "growFragment", Self.sceneFormat)
         compositePipeline = try pipeline("screenVertex", "compositeFragment", Self.outputFormat)
         atlasCells = [UInt32(atlas.columns), UInt32(atlas.rows)]
         atlasTexture = try Self.upload(atlas, to: device)
@@ -74,7 +86,8 @@ public final class RainRenderer {
         commands.addCompletedHandler { [available] _ in available.signal() }
         frame = (frame + 1) % Self.framesInFlight
 
-        guard let scene = sceneTexture(width: output.width, height: output.height) else { return }
+        guard let targets = targets(width: output.width, height: output.height) else { return }
+        let scene = targets.scene
         let palette = Palette(settings.palette)
         var uniforms = Uniforms(
             headColor: SIMD4(palette.head, 1), tailColor: SIMD4(palette.tail, 1),
@@ -89,9 +102,48 @@ public final class RainRenderer {
             encoder.setFragmentTexture(atlasTexture, index: 0)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: instances.count)
         }
+        let bloom = encodeBloom(targets, glyphSize: settings.glyphSize, commands: commands)
         draw(into: output, commands: commands) { encoder in
             encoder.setRenderPipelineState(compositePipeline)
             encoder.setFragmentTexture(scene, index: 0)
+            encoder.setFragmentTexture(bloom, index: 1)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
+    }
+
+    /// Blurs the scene at many scales at once and mixes them into two layers.
+    private func encodeBloom(_ targets: Targets, glyphSize: GlyphSize, commands: MTLCommandBuffer) -> MTLTexture {
+        let scene = targets.scene
+        var source = scene
+        for level in targets.down {
+            drawScreen(into: level, with: shrinkPipeline, textures: [source], commands: commands)
+            source = level
+        }
+        let grid = RainGrid(size: CGSize(width: scene.width, height: scene.height), glyphSize: glyphSize)
+        let cell = (grid?.cellWidth ?? 0.03) * Float(scene.height)
+        let weights = Bloom.weights(levels: targets.down.count, cellPixels: cell)
+        var glow = targets.down[targets.down.count - 1]
+        var glowWeight = weights[weights.count - 1]
+        for level in targets.up.indices.reversed() {
+            var mix = SIMD2<Float>(weights[level], glowWeight)
+            drawScreen(into: targets.up[level], with: growPipeline, textures: [targets.down[level], glow], commands: commands) {
+                $0.setFragmentBytes(&mix, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+            }
+            glow = targets.up[level]
+            glowWeight = 1
+        }
+        return glow
+    }
+
+    private func drawScreen(
+        into target: MTLTexture, with pipeline: MTLRenderPipelineState, textures: [MTLTexture],
+        commands: MTLCommandBuffer, configure: (MTLRenderCommandEncoder) -> Void = { _ in }
+    ) {
+        draw(into: target, commands: commands) { encoder in
+            encoder.setRenderPipelineState(pipeline)
+            for (index, texture) in textures.enumerated() { encoder.setFragmentTexture(texture, index: index) }
+            configure(encoder)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
     }
@@ -118,12 +170,20 @@ public final class RainRenderer {
         return buffer
     }
 
-    private func sceneTexture(width: Int, height: Int) -> MTLTexture? {
-        if let scene, scene.width == width, scene.height == height { return scene }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.sceneFormat, width: width, height: height, mipmapped: false)
-        descriptor.usage = [.renderTarget, .shaderRead]
-        descriptor.storageMode = .private
-        scene = device.makeTexture(descriptor: descriptor)
-        return scene
+    private func targets(width: Int, height: Int) -> Targets? {
+        if let targets, targets.scene.width == width, targets.scene.height == height { return targets }
+        func texture(_ level: Int) -> MTLTexture? {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: Self.sceneFormat, width: max(1, width >> level), height: max(1, height >> level), mipmapped: false
+            )
+            descriptor.usage = [.renderTarget, .shaderRead]
+            descriptor.storageMode = .private
+            return device.makeTexture(descriptor: descriptor)
+        }
+        let levels = Bloom.levels(height: height)
+        let down = (1...levels).compactMap(texture), up = (1..<levels).compactMap(texture)
+        guard let scene = texture(0), down.count == levels, up.count == levels - 1 else { return nil }
+        targets = Targets(scene: scene, down: down, up: up)
+        return targets
     }
 }

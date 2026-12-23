@@ -52,9 +52,58 @@ enum Shaders {
         return mix(scaled, float3(mapped), 0.25 * smoothstep(3.0, 12.0, peak));
     }
 
-    fragment float4 compositeFragment(ScreenVertex in [[stage_in]], texture2d<float> scene [[texture(0)]]) {
-        constexpr sampler smooth(filter::linear);
-        return float4(toneMap(scene.sample(smooth, in.uv).rgb), 1);
+    // Averages a 4x4 block with four samples between pixels.
+    fragment float4 shrinkFragment(ScreenVertex in [[stage_in]], texture2d<float> source [[texture(0)]]) {
+        constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+        float2 step = 1.0 / float2(source.get_width(), source.get_height());
+        float3 sum = source.sample(smooth, in.uv + step * float2(-1, -1)).rgb + source.sample(smooth, in.uv + step * float2(1, -1)).rgb
+                   + source.sample(smooth, in.uv + step * float2(-1, 1)).rgb + source.sample(smooth, in.uv + step * float2(1, 1)).rgb;
+        return float4(sum / 4, 1);
+    }
+
+    // Enlarges the coarser glow with a 3x3 tent and adds this level's own share.
+    fragment float4 growFragment(ScreenVertex in [[stage_in]],
+                                 texture2d<float> level [[texture(0)]], texture2d<float> coarser [[texture(1)]],
+                                 constant float2 &weights [[buffer(0)]]) {
+        constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+        float2 step = 1.0 / float2(coarser.get_width(), coarser.get_height());
+        float3 sum = 0;
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                sum += coarser.sample(smooth, in.uv + step * float2(x, y)).rgb * float((2 - abs(x)) * (2 - abs(y)));
+            }
+        }
+        return float4(level.sample(smooth, in.uv).rgb * weights.x + sum / 16 * weights.y, 1);
+    }
+
+    float noise(float2 pixel) {
+        return fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));
+    }
+
+    // The glass of an old monitor: slight bulge, dark corners, faint scanlines.
+    fragment float4 compositeFragment(ScreenVertex in [[stage_in]],
+                                      texture2d<float> scene [[texture(0)]], texture2d<float> bloom [[texture(1)]],
+                                      constant Uniforms &u [[buffer(0)]]) {
+        constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+        constexpr float bulge = 0.04, lines = 480;
+        float2 centred = in.uv - 0.5;
+        float radius = dot(centred, centred);
+        float2 uv = centred * (1 + bulge * radius) / (1 + bulge * 0.25) + 0.5;
+
+        float3 color = toneMap(scene.sample(smooth, uv).rgb + bloom.sample(smooth, uv).rgb * u.glow);
+
+        float pixelsPerLine = float(scene.get_height()) / lines;
+        float depth = 0.06 * smoothstep(2.0, 4.0, pixelsPerLine);
+        color *= 1 - depth * (0.5 - 0.5 * cos(uv.y * lines * 2 * M_PI_F));
+        color *= 1 - 0.5 * radius;
+
+        float2 inside = (0.5 - abs(uv - 0.5)) * float2(scene.get_width(), scene.get_height());
+        color *= saturate(inside.x + 0.5) * saturate(inside.y + 0.5);
+
+        // Half a step of noise in display values hides banding in the dark glow.
+        float3 slope = max(float3(1 / 12.92), 2.2 * pow(color, 0.545));
+        color += (noise(in.position.xy) - 0.5) / 255 * slope;
+        return float4(max(color, 0), 1);
     }
     """
 }

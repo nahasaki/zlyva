@@ -5,12 +5,14 @@ import Metal
 /// Renders the rain as it looks after `time` seconds. The same input gives the same image.
 public func renderSnapshot(size: CGSize, settings: ZlyvaSettings, seed: UInt64, time: Double) throws -> CGImage {
     let atlas = GlyphAtlas.standard
-    guard let device = MTLCreateSystemDefaultDevice() else { throw RainRenderer.Failure.missingResource("Metal device") }
-    let renderer = try RainRenderer(device: device, atlas: atlas)
-
     var engine = RainEngine(size: size, settings: settings, seed: seed, glyphCount: atlas.count)
     for _ in 0..<Int(time * 60) { engine.advance(by: 1.0 / 60) }
+    return try renderImage(engine.instances, size: size, settings: settings, atlas: atlas)
+}
 
+func renderImage(_ instances: [GlyphInstance], size: CGSize, settings: ZlyvaSettings, atlas: GlyphAtlas) throws -> CGImage {
+    guard let device = MTLCreateSystemDefaultDevice() else { throw RainRenderer.Failure.missingResource("Metal device") }
+    let renderer = try RainRenderer(device: device, atlas: atlas)
     let width = Int(size.width), height = Int(size.height), stride = width * 4
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: RainRenderer.outputFormat, width: width, height: height, mipmapped: false)
     descriptor.usage = .renderTarget
@@ -18,7 +20,7 @@ public func renderSnapshot(size: CGSize, settings: ZlyvaSettings, seed: UInt64, 
     guard let output = device.makeTexture(descriptor: descriptor), let commands = device.makeCommandQueue()?.makeCommandBuffer() else {
         throw RainRenderer.Failure.missingResource("snapshot texture")
     }
-    renderer.encode(engine.instances, settings: settings, into: output, commands: commands)
+    renderer.encode(instances, settings: settings, into: output, commands: commands)
     commands.commit()
     commands.waitUntilCompleted()
     if let error = commands.error { throw error }
