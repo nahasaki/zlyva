@@ -46,3 +46,7 @@ run time, so the optional Metal Toolchain is not needed.
 
 See `docs/host-behaviour.md` for what is known about how macOS runs the saver, and
 `docs/superpowers/` for the design and the plan.
+
+## License
+
+[MIT](LICENSE)
